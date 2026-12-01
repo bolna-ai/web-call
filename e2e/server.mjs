@@ -43,18 +43,20 @@ const routes = {
 };
 
 // Stand-in for Bolna's /web-call/public-session, keyed by the public key the widget sends.
-// A Map, so a key from the request can only ever pick one of these three.
-const publicSessions = new Map([
-  ["pk_valid", () => ({ status: 200, body: fakeSession() })],
-  ["pk_revoked", () => ({ status: 401, body: { message: "Unknown or revoked public key" } })],
-  [
-    "pk_busy",
-    () => ({
-      status: 429,
-      body: { message: "Too many calls. Try again later.", error: "rate_limited", scope: "per_ip_minute" },
-    }),
-  ],
-]);
+// Any other key answers like a revoked one.
+function publicSession(publicKey) {
+  switch (publicKey) {
+    case "pk_valid":
+      return { status: 200, body: fakeSession() };
+    case "pk_busy":
+      return {
+        status: 429,
+        body: { message: "Too many calls. Try again later.", error: "rate_limited", scope: "per_ip_minute" },
+      };
+    default:
+      return { status: 401, body: { message: "Unknown or revoked public key" } };
+  }
+}
 
 function readJson(req) {
   return new Promise((resolve) => {
@@ -75,8 +77,7 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && url.pathname === "/web-call/public-session") {
     const body = await readJson(req);
-    const route = publicSessions.get(body.public_key) ?? publicSessions.get("pk_revoked");
-    const { status, body: responseBody } = route();
+    const { status, body: responseBody } = publicSession(body.public_key);
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(responseBody));
     return;
