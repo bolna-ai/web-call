@@ -51,7 +51,7 @@ import "@bolna/web-call/widget";
 
 | Attribute | Default | |
 |---|---|---|
-| `agent-id`, `public-key` | required | The agent must be on the key's agent list |
+| `agent-id`, `public-key` | required | Any agent in the key's account |
 | `variant` | `pill` | `pill`, `orb` (the mic alone), `button` (phone icon and heading), `card` (inline, not floating) |
 | `heading`, `subheading` | "Talk to Bolna", "Say in any language you speak" | |
 | `color` | `#141414` | The mic and button colour |
@@ -108,7 +108,7 @@ const call = new BolnaWebCall({ publicKey: "pk_...", agentId: "YOUR_AGENT_ID" })
 await call.start();   // from a click handler
 ```
 
-The key is safe in page HTML: it can only start web calls to the agents listed on it, from the domains listed
+The key is safe in page HTML: it can only start web calls to the agents in your account, from the domains listed
 on it, within the limits set on it. It can't read or change anything in your account. Rotate it from the
 dashboard if it's copied somewhere you don't want.
 
@@ -162,7 +162,7 @@ Optional:
 
 | `code` | Meaning | Typical handling |
 |---|---|---|
-| `mint_failed` | Your session endpoint failed (with `publicKey`, the message says which check refused the call) | Check your backend / network, or the key's agents and domains |
+| `mint_failed` | Your session endpoint failed (with `publicKey`, the message says which check refused the call) | Check your backend / network, or the key's domains and the agent id |
 | `at_capacity` | Concurrent-call limit hit (`scope`: `global`/`customer`/`key`), or with `publicKey` a rate limit (`per_minute`, `per_day`, `per_ip_minute`, `per_ip_day`, `lookups_per_ip_minute`) | Show "all lines busy, retry shortly" |
 | `microphone_denied` | User blocked the mic | Show mic-permission help |
 | `connect_failed` | Network/server unreachable or setup timeout | Retry with a fresh `start()` |

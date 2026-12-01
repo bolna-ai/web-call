@@ -50,7 +50,7 @@ export interface BolnaWebCallOptions {
   session?: Session;
   /** A browser-safe pk_ key from the Bolna dashboard (Developers > Web widget). With agentId, the SDK
    *  starts calls straight from the page through Bolna's /web-call/public-session, with no server of
-   *  your own. The page's domain must be on the key's allowed domains and the agent on its agent list. */
+   *  your own. The page's domain must be on the key's allowed domains and the agent in the key's account. */
   publicKey?: string;
   /** The agent to call with publicKey. */
   agentId?: string;

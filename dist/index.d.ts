@@ -1,5 +1,5 @@
-import { B as BolnaWebCallEvents, a as BolnaWebCallOptions, C as CallState } from './types-sN01sZAi.js';
-export { b as CallEndInfo, c as CallError, E as ErrorCode, S as Session } from './types-sN01sZAi.js';
+import { B as BolnaWebCallEvents, a as BolnaWebCallOptions, C as CallState } from './types-CuSZhR4D.js';
+export { b as CallEndInfo, c as CallError, E as ErrorCode, S as Session } from './types-CuSZhR4D.js';
 
 /** Minimal typed event emitter — no dependency, listener errors never break the SDK. */
 type Listener = (...args: any[]) => void;

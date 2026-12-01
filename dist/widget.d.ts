@@ -1,4 +1,4 @@
-import { S as Session, c as CallError } from './types-sN01sZAi.js';
+import { S as Session, c as CallError } from './types-CuSZhR4D.js';
 
 type WidgetVariant = "pill" | "orb" | "button" | "card";
 type WidgetPhase = "idle" | "connecting" | "active" | "busy" | "mic-blocked" | "failed" | "unavailable";
