@@ -33,6 +33,38 @@ import { BolnaWebCall } from "@bolna/web-call";
 </script>
 ```
 
+## Drop-in widget: `<bolna-widget>`
+
+A ready-made call button for any site, on top of the SDK, using a public key (see "No server: a public key").
+Paste it before `</body>`:
+
+```html
+<bolna-widget agent-id="YOUR_AGENT_ID" public-key="pk_..." variant="pill"></bolna-widget>
+<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-widget.min.js" async></script>
+```
+
+From npm (React, Next.js, Vue, Angular), import it once and use the tag:
+
+```js
+import "@bolna/web-call/widget";
+```
+
+| Attribute | Default | |
+|---|---|---|
+| `agent-id`, `public-key` | required | The agent must be on the key's agent list |
+| `variant` | `pill` | `pill`, `orb` (the mic alone), `button` (phone icon and heading), `card` (inline, not floating) |
+| `heading`, `subheading` | "Talk to Bolna", "Say in any language you speak" | |
+| `color` | `#141414` | The mic and button colour |
+| `position` | `bottom-right` | `bottom-left`, `bottom-center` (floating variants) |
+| `theme` | `light` | `dark` |
+| `language` | the agent's default | One of the languages the agent is set up with |
+| `variables` | — | JSON object of prompt variables; only names the key allows |
+| `api-base-url` | `https://api.bolna.ai` | |
+
+The widget draws itself in a shadow DOM, so the page's CSS can't change it. While a call is live the ring
+moves with the agent's voice and a mute button appears; clicking again ends the call. It fires `call-start`,
+`call-end` (`detail.reason`) and `error` (`detail.code`) DOM events for analytics.
+
 ## The security model (read this first)
 
 Your `bn-` API key must **never** ship in a web page — anyone could read it and place calls
@@ -67,6 +99,19 @@ The same route in Python, Go, Java, PHP, Ruby and C# (plus Spring, Laravel and R
 The SDK deliberately has **no `apiKey` option**. The minted session expires in ~2 minutes and
 its SIP credential is consumed by the first call — leaking one is worth almost nothing.
 
+## No server: a public key
+
+A `pk_` key from the Bolna dashboard (Developers > Web widget) lets the page start calls itself:
+
+```js
+const call = new BolnaWebCall({ publicKey: "pk_...", agentId: "YOUR_AGENT_ID" });
+await call.start();   // from a click handler
+```
+
+The key is safe in page HTML: it can only start web calls to the agents listed on it, from the domains listed
+on it, within the limits set on it. It can't read or change anything in your account. Rotate it from the
+dashboard if it's copied somewhere you don't want.
+
 ## API
 
 ### `new BolnaWebCall(options)`
@@ -78,12 +123,15 @@ Provide **exactly one** session source:
 | `sessionUrl` | `string` | You have a backend endpoint (POST, no body) returning the mint JSON — the standard setup |
 | `getSession` | `() => Promise<Session>` | You need custom fetch logic (auth headers, retries, framework client) |
 | `session` | `Session` | You already fetched a session this instant (it expires in ~120s) |
+| `publicKey` + `agentId` | `string` | No server of your own: a `pk_` key from the dashboard (Developers > Web widget) starts calls straight from the page (see above) |
 
 Optional:
 
 | Option | Default | Purpose |
 |---|---|---|
-| `userData` | — | Dynamic variables for the call — substituted into the agent's prompt + welcome message (same as telephony `/call`'s `user_data`). Sent as `{"user_data": ...}` in the POST body to `sessionUrl`; forward it yourself if you use `getSession`/`session` |
+| `userData` | — | Dynamic variables for the call — substituted into the agent's prompt + welcome message (same as telephony `/call`'s `user_data`). Sent as `{"user_data": ...}` in the POST body to `sessionUrl`; forward it yourself if you use `getSession`/`session`. With `publicKey` it is sent as `variables`, and only names the key allows are accepted |
+| `language` | the agent's default | With `publicKey`: one of the languages the agent is set up with |
+| `apiBaseUrl` | `https://api.bolna.ai` | With `publicKey`: Bolna's API to call |
 | `audio` | AEC/NS/AGC on | `MediaTrackConstraints` for the mic |
 | `iceTransportPolicy` | `"all"` | `"relay"` forces TURN (restrictive networks/testing) |
 | `audioElement` | hidden element | Play the agent through your own `<audio>` |
@@ -114,8 +162,8 @@ Optional:
 
 | `code` | Meaning | Typical handling |
 |---|---|---|
-| `mint_failed` | Your session endpoint failed | Check your backend / network |
-| `at_capacity` | Concurrent-call limit hit (`scope`: `global`/`customer`) | Show "all lines busy, retry shortly" |
+| `mint_failed` | Your session endpoint failed (with `publicKey`, the message says which check refused the call) | Check your backend / network, or the key's agents and domains |
+| `at_capacity` | Concurrent-call limit hit (`scope`: `global`/`customer`/`key`), or with `publicKey` a rate limit (`per_minute`, `per_day`, `per_ip_minute`, `per_ip_day`, `lookups_per_ip_minute`) | Show "all lines busy, retry shortly" |
 | `microphone_denied` | User blocked the mic | Show mic-permission help |
 | `connect_failed` | Network/server unreachable or setup timeout | Retry with a fresh `start()` |
 | `call_rejected` | Server declined the call | Check agent id / session freshness |

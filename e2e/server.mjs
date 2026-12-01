@@ -42,8 +42,41 @@ const routes = {
   "/session/malformed": () => ({ status: 200, body: { agent_id: "agent_e2e" } }),
 };
 
+// Stand-in for Bolna's /web-call/public-session, keyed by the public key the widget sends.
+const publicSessions = {
+  pk_valid: () => ({ status: 200, body: fakeSession() }),
+  pk_revoked: () => ({ status: 401, body: { message: "Unknown or revoked public key" } }),
+  pk_busy: () => ({
+    status: 429,
+    body: { message: "Too many calls. Try again later.", error: "rate_limited", scope: "per_ip_minute" },
+  }),
+};
+
+function readJson(req) {
+  return new Promise((resolve) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
+
+  if (req.method === "POST" && url.pathname === "/web-call/public-session") {
+    const body = await readJson(req);
+    const route = publicSessions[body.public_key] ?? publicSessions.pk_revoked;
+    const { status, body: responseBody } = route();
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(responseBody));
+    return;
+  }
 
   if (req.method === "POST" && routes[url.pathname]) {
     const { status, body } = routes[url.pathname]();

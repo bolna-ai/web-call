@@ -64,8 +64,136 @@ describe("constructor", () => {
     ["sessionUrl", { sessionUrl: "https://fake.example/session" }],
     ["getSession", { getSession: async () => freshSession() }],
     ["session", { session: freshSession() }],
+    ["publicKey", { publicKey: "pk_test", agentId: "agent-1" }],
   ])("accepts exactly one source (%s)", (_label, opts) => {
     expect(() => new BolnaWebCall(opts as any)).not.toThrow();
+  });
+
+  it("throws when publicKey comes without agentId", () => {
+    expect(() => new BolnaWebCall({ publicKey: "pk_test" })).toThrow(/publicKey needs agentId/);
+  });
+
+  it("throws when publicKey is combined with another source", () => {
+    expect(
+      () => new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1", sessionUrl: "https://x" }),
+    ).toThrow(/provide exactly one of/);
+  });
+});
+
+describe("publicKey mode", () => {
+  function replaceFetch(status: number, body: Record<string, unknown>) {
+    const real = (globalThis as any).fetch;
+    (globalThis as any).fetch = async () => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+    return () => {
+      (globalThis as any).fetch = real;
+    };
+  }
+
+  it("mints from Bolna's public route with the key and agent, then connects", async () => {
+    const fetchSpy = vi.spyOn(globalThis as any, "fetch");
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      const result = await settle(call.start());
+      expect(result.ok).toBe(true);
+      expect(call.getState()).toBe("active");
+      const [url, init] = fetchSpy.mock.calls[0] as [string, { method: string; body: string }];
+      expect(url).toBe("https://api.bolna.ai/web-call/public-session");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ public_key: "pk_test", agent_id: "agent-1" });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("sends variables and language, and uses a custom API base without its trailing slashes", async () => {
+    const fetchSpy = vi.spyOn(globalThis as any, "fetch");
+    try {
+      const call = new BolnaWebCall({
+        publicKey: "pk_test",
+        agentId: "agent-1",
+        language: "hi",
+        apiBaseUrl: "https://dev.example//",
+        userData: { first_name: "Asha" },
+      });
+      await settle(call.start({ userData: { first_name: "Ravi" } }));
+      const [url, init] = fetchSpy.mock.calls[0] as [string, { body: string }];
+      expect(url).toBe("https://dev.example/web-call/public-session");
+      expect(JSON.parse(init.body)).toEqual({
+        public_key: "pk_test",
+        agent_id: "agent-1",
+        variables: { first_name: "Ravi" },
+        language: "hi",
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("shows the server's reason when the key, agent or domain is refused", async () => {
+    const restore = replaceFetch(403, { message: "This domain isn't on the key's allowed domains: https://evil.io" });
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      const events = recorder(call);
+      await settle(call.start());
+      const errorEvent = events.find((e) => e[0] === "error") as [string, string, string];
+      expect(errorEvent[1]).toBe("mint_failed");
+      expect(errorEvent[2]).toBe("This domain isn't on the key's allowed domains: https://evil.io");
+    } finally {
+      restore();
+    }
+  });
+
+  it("shows the server's reason for an unknown or revoked key", async () => {
+    const restore = replaceFetch(401, { message: "Unknown or revoked public key" });
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      const events = recorder(call);
+      await settle(call.start());
+      expect(events.find((e) => e[0] === "error")?.slice(1)).toEqual(["mint_failed", "Unknown or revoked public key"]);
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([
+    [402, { message: "Wallet balance is low. Please recharge to proceed.", error: "insufficient_balance" }],
+    [403, { message: "Your account has been suspended.", error: "account_suspended" }],
+  ])("keeps the account's state from visitors (HTTP %s)", async (status, body) => {
+    const restore = replaceFetch(status, body);
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      const events = recorder(call);
+      await settle(call.start());
+      expect(events.find((e) => e[0] === "error")?.slice(1)).toEqual(["mint_failed", "This agent is unavailable right now"]);
+    } finally {
+      restore();
+    }
+  });
+
+  it("maps a rate-limit 429 to at_capacity with the limit as scope", async () => {
+    const restore = replaceFetch(429, { message: "Too many calls. Try again later.", error: "rate_limited", scope: "per_ip_minute" });
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      const errors: Array<{ code: string; message: string; scope?: string }> = [];
+      call.on("error", (e) => errors.push(e));
+      await settle(call.start());
+      expect(errors[0]).toMatchObject({ code: "at_capacity", scope: "per_ip_minute", message: "Too many calls — try again shortly" });
+    } finally {
+      restore();
+    }
+  });
+
+  it("mints a fresh session for every start()", async () => {
+    const fetchSpy = vi.spyOn(globalThis as any, "fetch");
+    try {
+      const call = new BolnaWebCall({ publicKey: "pk_test", agentId: "agent-1" });
+      await settle(call.start());
+      await settle(call.stop());
+      await settle(call.start());
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

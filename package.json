@@ -15,12 +15,19 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./widget": {
+      "types": "./dist/widget.d.ts",
+      "import": "./dist/widget.js"
     }
   },
   "files": [
     "dist"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/widget.js",
+    "./dist/bolna-widget.min.js"
+  ],
   "publishConfig": {
     "access": "public"
   },
