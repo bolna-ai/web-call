@@ -108,8 +108,9 @@ const call = new BolnaWebCall({ publicKey: "pk_...", agentId: "YOUR_AGENT_ID" })
 await call.start();   // from a click handler
 ```
 
-The key is safe in page HTML: it can only start web calls to the agents in your account, from the domains listed
-on it, within the limits set on it. It can't read or change anything in your account. Rotate it from the
+The key is meant for page HTML: it can only start web calls to the agents in your account, within the limits set
+on it, and it can't read or change anything in your account. Browsers only start calls from the domains listed on
+it; a script outside a browser can claim any domain, so the limits are what cap misuse. Rotate it from the
 dashboard if it's copied somewhere you don't want.
 
 ## API
