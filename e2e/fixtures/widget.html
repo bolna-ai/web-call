@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>bolna-widget fixture</title>
+    <!-- hostile page styles: none of these may reach the widget's shadow DOM -->
+    <style>
+      body { font-family: Georgia, serif; margin: 0; padding: 24px; background: #f4f1ea; }
+      button { background: rgb(255, 0, 0) !important; border: 4px dashed blue !important; }
+      .heading, .status, .mic { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <h1>Widget fixture</h1>
+    <p>Attributes come from the query string, e.g. <code>?variant=card&amp;theme=dark</code>.</p>
+    <div id="slot"></div>
+    <script src="/dist/bolna-widget.min.js"></script>
+    <script>
+      const query = new URLSearchParams(location.search);
+      const widget = document.createElement("bolna-widget");
+      widget.setAttribute("agent-id", "agent_e2e");
+      widget.setAttribute("public-key", "pk_valid");
+      widget.setAttribute("api-base-url", location.origin);
+      for (const [name, value] of query) widget.setAttribute(name, value);
+      window.widgetEvents = [];
+      for (const name of ["call-start", "call-end", "error"]) {
+        widget.addEventListener(name, (event) => window.widgetEvents.push([name, event.detail ?? null]));
+      }
+      document.getElementById("slot").appendChild(widget);
+    </script>
+  </body>
+</html>

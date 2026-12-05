@@ -11,6 +11,7 @@ import type {
 } from "./types";
 
 const DIAL_EXTENSION = "7000";
+const DEFAULT_API_BASE_URL = "https://api.bolna.ai";
 const CONNECT_TIMEOUT_MS = 30_000;
 const VOLUME_INTERVAL_MS = 100;
 // A brief 'disconnected' is often a transient ICE blip that recovers; only end the call
@@ -60,9 +61,12 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
 
   constructor(options: BolnaWebCallOptions) {
     super();
-    const sources = [options.sessionUrl, options.getSession, options.session].filter(Boolean);
+    const sources = [options.sessionUrl, options.getSession, options.session, options.publicKey].filter(Boolean);
     if (sources.length !== 1) {
-      throw new Error("BolnaWebCall: provide exactly one of sessionUrl, getSession, or session");
+      throw new Error("BolnaWebCall: provide exactly one of sessionUrl, getSession, session, or publicKey");
+    }
+    if (options.publicKey && !options.agentId) {
+      throw new Error("BolnaWebCall: publicKey needs agentId");
     }
     this.options = options;
   }
@@ -152,9 +156,9 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
   // ------------------------------------------------------------------
 
   private async fetchSession(userData?: Record<string, unknown>): Promise<Session> {
-    const { session, getSession, sessionUrl } = this.options;
+    const { session, getSession, sessionUrl, publicKey } = this.options;
     try {
-      if (!session && !getSession && !sessionUrl) {
+      if (!session && !getSession && !sessionUrl && !publicKey) {
         // a session-mode instance was already used: its single-use SIP credential is gone
         // and there is no minting source to fetch a fresh one — construct a new instance
         throw new WebCallError(
@@ -168,23 +172,37 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
         return session;
       }
       if (getSession) return await getSession();
-      const response = await fetch(sessionUrl!, {
+      const request = publicKey
+        ? this.publicSessionRequest(userData)
+        : {
+            url: sessionUrl!,
+            // user_data rides to your proxy, which forwards it to /web-call/freeswitch-session —
+            // Bolna substitutes it into the agent prompt + welcome message (telephony parity)
+            body: userData ? { user_data: userData } : {},
+          };
+      const response = await fetch(request.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // user_data rides to your proxy, which forwards it to /web-call/freeswitch-session —
-        // Bolna substitutes it into the agent prompt + welcome message (telephony parity)
-        body: JSON.stringify(userData ? { user_data: userData } : {}),
+        body: JSON.stringify(request.body),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}) as Record<string, unknown>);
         if (response.status === 429) {
           throw new WebCallError(
             "at_capacity",
-            "Concurrent web-call limit reached — try again shortly",
+            body.error === "rate_limited"
+              ? "Too many calls — try again shortly"
+              : "Concurrent web-call limit reached — try again shortly",
             typeof body.scope === "string" ? body.scope : undefined,
           );
         }
-        throw new WebCallError("mint_failed", `Session mint failed: HTTP ${response.status}`);
+        // Bolna's public route says which check refused the call (key, agent, domain, variables). Account
+        // refusals (wallet, suspension) carry an `error` code and get a neutral line, since visitors see it.
+        let reason: string | null = null;
+        if (publicKey) {
+          reason = body.error ? "This agent is unavailable right now" : typeof body.message === "string" ? body.message : null;
+        }
+        throw new WebCallError("mint_failed", reason ?? `Session mint failed: HTTP ${response.status}`);
       }
       const minted = (await response.json()) as Session;
       if (!minted.run_id || !minted.wss_url || !minted.sip_username) {
@@ -199,6 +217,16 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
         err instanceof Error && err.message ? err.message : "Could not reach the session endpoint";
       throw new WebCallError("mint_failed", message, undefined, err);
     }
+  }
+
+  private publicSessionRequest(userData?: Record<string, unknown>): { url: string; body: Record<string, unknown> } {
+    const { publicKey, agentId, language, apiBaseUrl } = this.options;
+    let base = apiBaseUrl ?? DEFAULT_API_BASE_URL;
+    while (base.endsWith("/")) base = base.slice(0, -1);
+    const body: Record<string, unknown> = { public_key: publicKey, agent_id: agentId };
+    if (userData) body.variables = userData;
+    if (language) body.language = language;
+    return { url: `${base}/web-call/public-session`, body };
   }
 
   // ------------------------------------------------------------------

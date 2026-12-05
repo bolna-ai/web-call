@@ -27,7 +27,9 @@ export type ErrorCode =
 export interface CallError {
   code: ErrorCode;
   message: string;
-  /** which cap tripped when code === "at_capacity" ("global" | "customer" | "not_enabled") */
+  /** which limit tripped when code === "at_capacity": "global" | "customer" | "not_enabled", plus for
+   *  publicKey calls "key" (the key's own share) or a rate limit ("per_minute", "per_day",
+   *  "per_ip_minute", "per_ip_day", "lookups_per_ip_minute") */
   scope?: string;
   cause?: unknown;
 }
@@ -46,10 +48,21 @@ export interface BolnaWebCallOptions {
   getSession?: () => Promise<Session>;
   /** A pre-fetched session. Single-use and short-lived — prefer sessionUrl/getSession. */
   session?: Session;
+  /** A browser-safe pk_ key from the Bolna dashboard (Developers > Web widget). With agentId, the SDK
+   *  starts calls straight from the page through Bolna's /web-call/public-session, with no server of
+   *  your own. The page's domain must be on the key's allowed domains and the agent in the key's account. */
+  publicKey?: string;
+  /** The agent to call with publicKey. */
+  agentId?: string;
+  /** The agent's language for a publicKey call; one of the languages the agent is set up with. */
+  language?: string;
+  /** Bolna's API for publicKey calls. Default "https://api.bolna.ai". */
+  apiBaseUrl?: string;
   /** Dynamic variables for this call — substituted into the agent's prompt and welcome
    *  message, same as the telephony /call API's user_data. Sent as {"user_data": ...} in the
    *  POST body to sessionUrl; if you use getSession or a pre-fetched session, forward it to
-   *  Bolna's /web-call/freeswitch-session yourself. Can be overridden per call via start(). */
+   *  Bolna's /web-call/freeswitch-session yourself. With publicKey it is sent as "variables",
+   *  and only names the key allows are accepted. Can be overridden per call via start(). */
   userData?: Record<string, unknown>;
   /** Mic constraints. Defaults keep echoCancellation/noiseSuppression/autoGainControl on. */
   audio?: MediaTrackConstraints;
