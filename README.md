@@ -27,7 +27,7 @@ import { BolnaWebCall } from "@bolna/web-call";
 **CDN / plain `<script>`**
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.0.1/dist/bolna-web-call.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-web-call.min.js"></script>
 <script>
   const call = new BolnaWebCall({ sessionUrl: "/api/bolna-session" });
 </script>

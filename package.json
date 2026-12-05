@@ -1,6 +1,6 @@
 {
   "name": "@bolna/web-call",
-  "version": "3.0.1",
+  "version": "3.1.0",
   "description": "Bolna browser SDK for AI voice calls over WebRTC (SIP.js). Ephemeral per-call sessions — no API key in the browser.",
   "license": "MIT",
   "repository": {
