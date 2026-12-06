@@ -12734,7 +12734,7 @@ var BolnaWebCall = class extends Emitter {
       if (sender.track?.kind === "audio") sender.track.enabled = !muted;
     }
   }
-  /** Start a call: mint session → mic permission → connect → resolves once the agent answers.
+  /** Start a call: mic permission → mint session → connect → resolves once the agent answers.
    *  Call from a user gesture (click) so audio playback is allowed.
    *  `options.userData` overrides the constructor's userData for this call. */
   async start(options) {
@@ -12746,13 +12746,13 @@ var BolnaWebCall = class extends Emitter {
     this.muted = false;
     this.setState("connecting");
     try {
-      const session = await this.fetchSession(options?.userData ?? this.options.userData);
-      if (token !== this.startToken) return;
-      this.runId = session.run_id;
       const audioConstraints = { ...DEFAULT_AUDIO, ...this.options.audio ?? {} };
       await this.preflightMicrophone(audioConstraints);
       if (token !== this.startToken) return;
       this.emit("media-permission");
+      const session = await this.fetchSession(options?.userData ?? this.options.userData);
+      if (token !== this.startToken) return;
+      this.runId = session.run_id;
       await this.connect(session, audioConstraints);
       if (token !== this.startToken) {
         await this.sendHangup();
@@ -13112,4 +13112,4 @@ var BolnaWebCall = class extends Emitter {
 export {
   BolnaWebCall
 };
-//# sourceMappingURL=chunk-UGUTVTUF.js.map
+//# sourceMappingURL=chunk-JZU46UYF.js.map

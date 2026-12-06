@@ -305,6 +305,39 @@ describe("session minting error mapping", () => {
   });
 });
 
+describe("REGRESSION: the session is minted only after microphone permission is granted", () => {
+  // A minted session is single-use, expires in ~2 minutes and holds a concurrency slot, so
+  // minting before the permission prompt wastes it on a denial and can let it expire while
+  // the prompt is open.
+
+  it("a denied microphone never mints a session", async () => {
+    setBrowserControl({ ...freshBrowserControl(), micFails: true });
+    const getSession = vi.fn(async () => freshSession());
+    const call = new BolnaWebCall({ getSession });
+    const events = recorder(call);
+
+    const result = await settle(call.start());
+
+    expect(result.ok).toBe(false);
+    expect(events.find((e) => e[0] === "error")?.[1]).toBe("microphone_denied");
+    expect(getSession).not.toHaveBeenCalled();
+  });
+
+  it("nothing is minted while a slow permission prompt is still open", async () => {
+    setBrowserControl({ ...freshBrowserControl(), micDelayMs: 5_000 });
+    const getSession = vi.fn(async () => freshSession());
+    const call = new BolnaWebCall({ getSession });
+
+    const startP = call.start();
+    await vi.advanceTimersByTimeAsync(4_000); // the user is still looking at the prompt
+    expect(getSession).not.toHaveBeenCalled();
+
+    const result = await settle(startP);
+    expect(result.ok).toBe(true);
+    expect(getSession).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("already_active", () => {
   it("a second start() while connecting rejects with already_active and does not disturb the first attempt", async () => {
     const call = new BolnaWebCall({ session: freshSession() });
@@ -333,6 +366,7 @@ describe("REGRESSION: stop() during an in-flight start() must not resurrect the 
     const events = recorder(call);
 
     const startP = call.start().catch(() => {});
+    await vi.advanceTimersByTimeAsync(5); // mic granted, so start() is now waiting on fetchSession()
     const stopP = call.stop(); // fires before fetchSession() has anything to hang up
     await vi.advanceTimersByTimeAsync(10);
     resolveSession(freshSession()); // the mint finally "arrives" after stop() already ran

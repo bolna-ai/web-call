@@ -142,7 +142,7 @@ Optional:
 
 | Method | Description |
 |---|---|
-| `await call.start(opts?)` | Mint → mic permission → connect. Resolves when the agent answers. **Call from a user gesture** so audio is allowed to play. `opts.userData` overrides the constructor's `userData` for this call. |
+| `await call.start(opts?)` | Mic permission → mint → connect. Resolves when the agent answers. **Call from a user gesture** so audio is allowed to play. `opts.userData` overrides the constructor's `userData` for this call. |
 | `await call.stop()` | Hang up + release everything. Idempotent. |
 | `call.setMuted(bool)` / `call.isMuted()` | Toggle the mic without ending the call |
 | `call.getState()` | `"idle" \| "connecting" \| "ringing" \| "active" \| "ended"` |
