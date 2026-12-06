@@ -38,7 +38,7 @@ declare class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     isMuted(): boolean;
     /** Mute/unmute the microphone (local track toggle — the call stays up). */
     setMuted(muted: boolean): void;
-    /** Start a call: mint session → mic permission → connect → resolves once the agent answers.
+    /** Start a call: mic permission → mint session → connect → resolves once the agent answers.
      *  Call from a user gesture (click) so audio playback is allowed.
      *  `options.userData` overrides the constructor's userData for this call. */
     start(options?: {

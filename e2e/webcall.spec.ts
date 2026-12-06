@@ -129,53 +129,50 @@ test("real browser: microphone permission actively denied maps to microphone_den
   }
 });
 
-test("REGRESSION in a real browser: stop() while getSession() is pending must stop the attempt before it ever requests the mic", async ({ page }) => {
+test("REGRESSION in a real browser: stop() while the mic is being requested must stop the attempt before it ever mints a session", async ({ page }) => {
   // Deliberately does NOT assert on call-start/connect success: wss_url below is unroutable,
   // so the SIP handshake fails regardless of this race, and "no call-start" would be true
-  // either way — that would prove nothing. The unconfounded, real-browser-observable signal
-  // is whether preflightMicrophone() (a REAL getUserMedia call) still runs at all after the
-  // caller already called stop() — that's the actual bug: a real permission prompt / real mic
-  // acquisition firing for a call the user already tried to end, independent of whether the
-  // downstream SIP connection would have succeeded.
+  // either way — that would prove nothing. start() requests the mic before it mints, so a
+  // stop() right after start() lands while a REAL getUserMedia call is pending. The
+  // unconfounded, real-browser-observable signals are that start() still mints a session (a
+  // single-use, slot-holding run_id) or emits media-permission after the caller already
+  // called stop() — the actual bug, independent of whether the SIP connection would succeed.
   await page.goto("/");
   const result = await page.evaluate(async () => {
     return await new Promise<{ events: string[]; finalState: string }>((resolve) => {
       const evs: string[] = [];
-      // getSession with a real, small setTimeout delay — this exercises the actual compiled
-      // bundle under Chromium's real event loop and real Promise/timer scheduling, not any
-      // Node mock — proving the startToken fix holds in the real runtime target
+      // a real getUserMedia call in the actual compiled bundle, under Chromium's real event
+      // loop and Promise scheduling, not any Node mock — proving the startToken fix holds in
+      // the real runtime target
       const call = new window.BolnaWebCall({
-        getSession: () =>
-          new Promise((r) =>
-            setTimeout(
-              () =>
-                r({
-                  run_id: "run_x",
-                  agent_id: "a",
-                  sip_username: "u",
-                  sip_password: "p",
-                  sip_domain: "d",
-                  wss_url: "wss://sip.invalid/ws",
-                  sip_register: false,
-                  expires_in: 120,
-                  ice_servers: [],
-                }),
-              120,
-            ),
-          ),
+        getSession: async () => {
+          evs.push("mint");
+          return {
+            run_id: "run_x",
+            agent_id: "a",
+            sip_username: "u",
+            sip_password: "p",
+            sip_domain: "d",
+            wss_url: "wss://sip.invalid/ws",
+            sip_register: false,
+            expires_in: 120,
+            ice_servers: [],
+          };
+        },
       });
       call.on("media-permission", () => evs.push("media-permission"));
       call.on("call-end", (i: { reason: string }) => evs.push("call-end:" + i.reason));
       call.start().catch(() => evs.push("start-rejected"));
-      call.stop(); // fires almost immediately — well before the 120ms getSession() resolves
+      call.stop(); // fires synchronously — while start() is still awaiting getUserMedia()
 
       setTimeout(() => resolve({ events: evs, finalState: call.getState() }), 1000);
     });
   });
 
-  // call-end must come from stop(), and media-permission (i.e. preflightMicrophone actually
-  // running) must never happen afterward — on unfixed code it does, because start()'s
-  // continuation resumes once getSession() finally resolves at +120ms regardless of stop()
+  // call-end must come from stop(), and neither the mint nor media-permission may happen
+  // afterward — without the startToken guard both do, because start()'s continuation resumes
+  // once getUserMedia() resolves regardless of stop()
   expect(result.events).toContain("call-end:local-hangup");
+  expect(result.events).not.toContain("mint");
   expect(result.events).not.toContain("media-permission");
 });

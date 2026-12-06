@@ -93,7 +93,7 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     }
   }
 
-  /** Start a call: mint session → mic permission → connect → resolves once the agent answers.
+  /** Start a call: mic permission → mint session → connect → resolves once the agent answers.
    *  Call from a user gesture (click) so audio playback is allowed.
    *  `options.userData` overrides the constructor's userData for this call. */
   async start(options?: { userData?: Record<string, unknown> }): Promise<void> {
@@ -108,18 +108,18 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     this.setState("connecting");
 
     try {
+      // acquire the mic BEFORE minting: the session is single-use, short-lived and holds a
+      // concurrency slot, so a denial must not waste one and a slow prompt must not outlive it
+      const audioConstraints = { ...DEFAULT_AUDIO, ...(this.options.audio ?? {}) };
+      await this.preflightMicrophone(audioConstraints);
+      // stop() was called during the mic-permission prompt — abandon before minting
+      if (token !== this.startToken) return;
+      this.emit("media-permission");
+
       const session = await this.fetchSession(options?.userData ?? this.options.userData);
       // stop() was called while the session was minting — abandon before dialing anything
       if (token !== this.startToken) return;
       this.runId = session.run_id;
-
-      // acquire the mic BEFORE signaling: permission-denied fails fast and no slot-holding
-      // SIP dialog is created for a call that can never have audio
-      const audioConstraints = { ...DEFAULT_AUDIO, ...(this.options.audio ?? {}) };
-      await this.preflightMicrophone(audioConstraints);
-      // stop() was called during the mic-permission prompt — abandon before dialing
-      if (token !== this.startToken) return;
-      this.emit("media-permission");
 
       await this.connect(session, audioConstraints);
       if (token !== this.startToken) {
