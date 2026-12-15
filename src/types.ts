@@ -70,7 +70,40 @@ export interface BolnaWebCallOptions {
   iceTransportPolicy?: RTCIceTransportPolicy;
   /** Element to play the agent's audio through; the SDK creates a hidden one if omitted. */
   audioElement?: HTMLAudioElement;
+  /** Live transcript: "final" sends each line once it's complete; "interim" also sends it while it's being
+   *  spoken (interim: true). Off when unset. */
+  transcript?: TranscriptMode;
   debug?: boolean;
+}
+
+export type TranscriptMode = "final" | "interim";
+
+/** One line of the live transcript: something the caller ("user") or the agent ("assistant") said. */
+export interface TranscriptLine {
+  id: number;
+  role: "user" | "assistant";
+  text: string;
+  /** true when the caller cut the agent off; text is then the part the caller heard */
+  interrupted?: boolean;
+  /** true while the line is still being spoken (transcript: "interim") */
+  interim?: boolean;
+}
+
+/** A change to the live transcript. An event for an id you already have replaces that line. */
+export interface TranscriptEvent {
+  type: "transcript";
+  /** counts the call's events from 1; an update older than the one you hold is stale */
+  seq: number;
+  id: number;
+  role: "user" | "assistant";
+  text?: string;
+  interrupted?: boolean;
+  /** the line is gone: merged into a later caller line, or a reply the caller never heard */
+  removed?: boolean;
+  /** true while the line is still being spoken; the final text replaces it under the same id */
+  interim?: boolean;
+  /** server time of the change, epoch milliseconds */
+  ts: number;
 }
 
 export interface BolnaWebCallEvents {
@@ -81,4 +114,6 @@ export interface BolnaWebCallEvents {
   "media-permission": () => void;
   /** Remote (agent) audio level 0..1, ~10 updates/sec while the call is active. */
   "volume-level": (level: number) => void;
+  /** A transcript line was added, changed or removed; getTranscript() returns the whole list. */
+  transcript: (event: TranscriptEvent) => void;
 }

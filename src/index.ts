@@ -7,4 +7,7 @@ export type {
   CallState,
   ErrorCode,
   Session,
+  TranscriptEvent,
+  TranscriptLine,
+  TranscriptMode,
 } from "./types";

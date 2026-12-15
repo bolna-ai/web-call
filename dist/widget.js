@@ -1,6 +1,6 @@
 import {
   BolnaWebCall
-} from "./chunk-UGUTVTUF.js";
+} from "./chunk-YXM76FYS.js";
 
 // src/widget.ts
 var VARIANTS = ["pill", "orb", "button", "card"];
@@ -122,6 +122,10 @@ var BolnaWidget = class extends ElementBase {
   attributeChangedCallback() {
     if (this.isConnected) this.render();
   }
+  /** The current (or last) call's live transcript, every change applied. Needs the transcript attribute. */
+  getTranscript() {
+    return this.call?.getTranscript() ?? [];
+  }
   get variant() {
     const value = this.getAttribute("variant");
     return VARIANTS.includes(value) ? value : "pill";
@@ -190,13 +194,15 @@ var BolnaWidget = class extends ElementBase {
       this.showPhase("unavailable");
       return;
     }
+    const transcript = this.getAttribute("transcript") ?? void 0;
     const call = new BolnaWebCall(
-      this.getSession ? { getSession: this.getSession } : {
+      this.getSession ? { getSession: this.getSession, transcript } : {
         publicKey,
         agentId,
         language: this.getAttribute("language") || void 0,
         apiBaseUrl: this.getAttribute("api-base-url") || void 0,
-        userData: this.variables()
+        userData: this.variables(),
+        transcript
       }
     );
     this.call = call;
@@ -211,6 +217,10 @@ var BolnaWidget = class extends ElementBase {
     call.on(
       "call-end",
       (info) => this.dispatchEvent(new CustomEvent("call-end", { detail: info, bubbles: true, composed: true }))
+    );
+    call.on(
+      "transcript",
+      (event) => this.dispatchEvent(new CustomEvent("transcript", { detail: event, bubbles: true, composed: true }))
     );
     call.on("error", (error) => {
       failure = error;

@@ -1,7 +1,7 @@
 // <bolna-widget>: a ready-made call button on top of BolnaWebCall, drawn in a shadow DOM so the page's CSS
 // can't reach it. Importing this module registers the element.
 import { BolnaWebCall } from "./call";
-import type { CallError, CallState, Session } from "./types";
+import type { CallError, CallState, Session, TranscriptLine, TranscriptMode } from "./types";
 
 export type WidgetVariant = "pill" | "orb" | "button" | "card";
 export type WidgetPhase = "idle" | "connecting" | "active" | "busy" | "mic-blocked" | "failed" | "unavailable";
@@ -148,6 +148,11 @@ export class BolnaWidget extends ElementBase {
     if (this.isConnected) this.render();
   }
 
+  /** The current (or last) call's live transcript, every change applied. Needs the transcript attribute. */
+  getTranscript(): TranscriptLine[] {
+    return this.call?.getTranscript() ?? [];
+  }
+
   private get variant(): WidgetVariant {
     const value = this.getAttribute("variant") as WidgetVariant;
     return VARIANTS.includes(value) ? value : "pill";
@@ -223,15 +228,18 @@ export class BolnaWidget extends ElementBase {
       this.showPhase("unavailable");
       return;
     }
+    // the SDK warns about, and ignores, anything but "final" or "interim"
+    const transcript = (this.getAttribute("transcript") ?? undefined) as TranscriptMode | undefined;
     const call = new BolnaWebCall(
       this.getSession
-        ? { getSession: this.getSession }
+        ? { getSession: this.getSession, transcript }
         : {
             publicKey: publicKey!,
             agentId: agentId!,
             language: this.getAttribute("language") || undefined,
             apiBaseUrl: this.getAttribute("api-base-url") || undefined,
             userData: this.variables(),
+            transcript,
           },
     );
     this.call = call;
@@ -245,6 +253,9 @@ export class BolnaWidget extends ElementBase {
     call.on("call-start", () => this.dispatchEvent(new CustomEvent("call-start", { bubbles: true, composed: true })));
     call.on("call-end", (info) =>
       this.dispatchEvent(new CustomEvent("call-end", { detail: info, bubbles: true, composed: true })),
+    );
+    call.on("transcript", (event) =>
+      this.dispatchEvent(new CustomEvent("transcript", { detail: event, bubbles: true, composed: true })),
     );
     call.on("error", (error: CallError) => {
       failure = error;
