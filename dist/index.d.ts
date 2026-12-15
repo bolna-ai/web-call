@@ -32,6 +32,7 @@ declare class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     private endedByUs;
     private muted;
     private lines;
+    private removed;
     private startToken;
     constructor(options: BolnaWebCallOptions);
     getState(): CallState;

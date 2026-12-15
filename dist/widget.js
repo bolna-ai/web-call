@@ -1,6 +1,6 @@
 import {
   BolnaWebCall
-} from "./chunk-YXM76FYS.js";
+} from "./chunk-UO5QZCT2.js";
 
 // src/widget.ts
 var VARIANTS = ["pill", "orb", "button", "card"];
@@ -194,7 +194,9 @@ var BolnaWidget = class extends ElementBase {
       this.showPhase("unavailable");
       return;
     }
-    const transcript = this.getAttribute("transcript") ?? void 0;
+    const attribute = this.getAttribute("transcript");
+    const transcript = attribute === "final" || attribute === "interim" ? attribute : void 0;
+    if (attribute !== null && !transcript) console.warn(`<bolna-widget>: transcript must be "final" or "interim"; ignoring "${attribute}"`);
     const call = new BolnaWebCall(
       this.getSession ? { getSession: this.getSession, transcript } : {
         publicKey,

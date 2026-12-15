@@ -582,20 +582,42 @@ describe("live transcript (SIP INFO from FreeSWITCH)", () => {
     expect(call.getTranscript()).toEqual([]);
   });
 
-  it("asks for the transcript on the INVITE only in a mode the app chose, and warns about any other value", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const modes = [undefined, "interim", "final", "words"] as const;
-    for (const transcript of modes) {
-      const call = new BolnaWebCall({ session: freshSession(), transcript: transcript as never });
+  it("asks for the transcript on the INVITE only in a mode the app chose, and rejects any other value", async () => {
+    for (const transcript of [undefined, "interim", "final"] as const) {
+      const call = new BolnaWebCall({ session: freshSession(), transcript });
       await settle(call.start());
     }
 
     const asked = FakeSip.sipControl.inviters.map(
       (inviter) => (inviter.options as { extraHeaders: string[] }).extraHeaders.filter((h) => h.startsWith("X-Transcript")),
     );
-    expect(asked).toEqual([[], ["X-Transcript: interim"], ["X-Transcript: final"], []]);
-    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining('"words"')]);
-    warn.mockRestore();
+    expect(asked).toEqual([[], ["X-Transcript: interim"], ["X-Transcript: final"]]);
+    expect(() => new BolnaWebCall({ session: freshSession(), transcript: "Final" as never })).toThrow('"final" or "interim"');
+  });
+
+  it("a removed line stays removed when an older update for it arrives late", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "assistant", text: "Sure.", interim: true }));
+    inviter.receiveInfo(line({ seq: 3, id: 1, role: "assistant", removed: true }));
+
+    inviter.receiveInfo(line({ seq: 2, id: 1, role: "assistant", text: "Sure. Your", interim: true }));
+
+    expect(call.getTranscript()).toEqual([]);
+  });
+
+  it("lines come out oldest first even when two new ones arrive swapped", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 2, id: 2, role: "assistant", text: "Sure." }));
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "I want to check my order" }));
+
+    expect(call.getTranscript().map((transcriptLine) => transcriptLine.id)).toEqual([1, 2]);
+  });
+
+  it("a line carries only the flags that are set", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "Hello" }));
+
+    expect(Object.keys(call.getTranscript()[0])).toEqual(["id", "role", "text"]);
   });
 
   it("a line stays interim until its final text arrives", async () => {

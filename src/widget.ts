@@ -1,7 +1,7 @@
 // <bolna-widget>: a ready-made call button on top of BolnaWebCall, drawn in a shadow DOM so the page's CSS
 // can't reach it. Importing this module registers the element.
 import { BolnaWebCall } from "./call";
-import type { CallError, CallState, Session, TranscriptLine, TranscriptMode } from "./types";
+import type { CallError, CallState, Session, TranscriptLine } from "./types";
 
 export type WidgetVariant = "pill" | "orb" | "button" | "card";
 export type WidgetPhase = "idle" | "connecting" | "active" | "busy" | "mic-blocked" | "failed" | "unavailable";
@@ -228,8 +228,9 @@ export class BolnaWidget extends ElementBase {
       this.showPhase("unavailable");
       return;
     }
-    // the SDK warns about, and ignores, anything but "final" or "interim"
-    const transcript = (this.getAttribute("transcript") ?? undefined) as TranscriptMode | undefined;
+    const attribute = this.getAttribute("transcript");
+    const transcript = attribute === "final" || attribute === "interim" ? attribute : undefined;
+    if (attribute !== null && !transcript) console.warn(`<bolna-widget>: transcript must be "final" or "interim"; ignoring "${attribute}"`);
     const call = new BolnaWebCall(
       this.getSession
         ? { getSession: this.getSession, transcript }

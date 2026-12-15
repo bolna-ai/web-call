@@ -57,6 +57,8 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
   private endedByUs = false;
   private muted = false;
   private lines = new Map<number, TranscriptLine & { seq: number }>();
+  // line id -> seq of its removal: an older update for that line arriving late must not bring it back
+  private removed = new Map<number, number>();
   // identifies the in-flight start() attempt; stop() clears it so a pending fetchSession()/
   // preflightMicrophone()/connect() that resumes later knows it was cancelled and must not
   // resurrect a call the caller already tried to end
@@ -70,7 +72,7 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     }
     const transcript: unknown = options.transcript;
     if (transcript !== undefined && transcript !== "final" && transcript !== "interim") {
-      console.warn(`BolnaWebCall: transcript must be "final" or "interim", not ${JSON.stringify(transcript)}; the live transcript stays off`);
+      throw new Error(`BolnaWebCall: transcript must be "final" or "interim", not ${JSON.stringify(transcript)}`);
     }
     if (options.publicKey && !options.agentId) {
       throw new Error("BolnaWebCall: publicKey needs agentId");
@@ -88,7 +90,7 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
 
   /** The current call's live transcript, oldest line first (cleared when a new call starts). */
   getTranscript(): TranscriptLine[] {
-    return [...this.lines.values()].map(({ id, role, text, interrupted, interim }) => ({ id, role, text, interrupted, interim }));
+    return [...this.lines.values()].sort((a, b) => a.id - b.id).map(({ seq, ...line }) => line);
   }
 
   isMuted(): boolean {
@@ -118,6 +120,7 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     this.endedByUs = false;
     this.muted = false;
     this.lines.clear();
+    this.removed.clear();
     this.setState("connecting");
 
     try {
@@ -543,13 +546,15 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
   // ------------------------------------------------------------------
 
   private applyTranscriptEvent(event: TranscriptEvent): void {
-    const line = this.lines.get(event.id);
-    if (line && line.seq > event.seq) return;
-    if (event.removed) this.lines.delete(event.id);
-    else {
+    const held = this.lines.get(event.id)?.seq ?? this.removed.get(event.id);
+    if (held !== undefined && held > event.seq) return;
+    if (event.removed) {
+      this.lines.delete(event.id);
+      this.removed.set(event.id, event.seq);
+    } else {
       const { id, role, interrupted, interim, seq } = event;
       const text = typeof event.text === "string" ? event.text : "";
-      this.lines.set(id, { id, role, text, interrupted, interim, seq });
+      this.lines.set(id, { id, role, text, ...(interrupted ? { interrupted } : {}), ...(interim ? { interim } : {}), seq });
     }
     this.emit("transcript", event);
   }

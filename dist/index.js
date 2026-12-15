@@ -1,6 +1,6 @@
 import {
   BolnaWebCall
-} from "./chunk-YXM76FYS.js";
+} from "./chunk-UO5QZCT2.js";
 export {
   BolnaWebCall
 };
