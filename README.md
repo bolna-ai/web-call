@@ -27,7 +27,7 @@ import { BolnaWebCall } from "@bolna/web-call";
 **CDN / plain `<script>`**
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-web-call.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-web-call.min.js"></script>
 <script>
   const call = new BolnaWebCall({ sessionUrl: "/api/bolna-session" });
 </script>
@@ -40,7 +40,7 @@ Paste it before `</body>`:
 
 ```html
 <bolna-widget agent-id="YOUR_AGENT_ID" public-key="pk_..." variant="pill"></bolna-widget>
-<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.1.0/dist/bolna-widget.min.js" async></script>
+<script src="https://cdn.jsdelivr.net/gh/bolna-ai/web-call@v3.2.0/dist/bolna-widget.min.js" async></script>
 ```
 
 From npm (React, Next.js, Vue, Angular), import it once and use the tag:
