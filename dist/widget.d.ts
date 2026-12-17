@@ -1,4 +1,4 @@
-import { S as Session, c as CallError } from './types-CuSZhR4D.js';
+import { S as Session, T as TranscriptLine, c as CallError } from './types-bxqcf-Wr.js';
 
 type WidgetVariant = "pill" | "orb" | "button" | "card";
 type WidgetPhase = "idle" | "connecting" | "active" | "busy" | "mic-blocked" | "failed" | "unavailable";
@@ -22,6 +22,8 @@ declare class BolnaWidget extends ElementBase {
     connectedCallback(): void;
     disconnectedCallback(): void;
     attributeChangedCallback(): void;
+    /** The current (or last) call's live transcript, every change applied. Needs the transcript attribute. */
+    getTranscript(): TranscriptLine[];
     private get variant();
     private render;
     private showPhase;

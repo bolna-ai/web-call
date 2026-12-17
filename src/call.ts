@@ -8,6 +8,8 @@ import type {
   CallState,
   ErrorCode,
   Session,
+  TranscriptEvent,
+  TranscriptLine,
 } from "./types";
 
 const DIAL_EXTENSION = "7000";
@@ -54,6 +56,9 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
   private onIceState: (() => void) | null = null;
   private endedByUs = false;
   private muted = false;
+  private lines = new Map<number, TranscriptLine & { seq: number }>();
+  // line id -> seq of its removal: an older update for that line arriving late must not bring it back
+  private removed = new Map<number, number>();
   // identifies the in-flight start() attempt; stop() clears it so a pending fetchSession()/
   // preflightMicrophone()/connect() that resumes later knows it was cancelled and must not
   // resurrect a call the caller already tried to end
@@ -64,6 +69,10 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     const sources = [options.sessionUrl, options.getSession, options.session, options.publicKey].filter(Boolean);
     if (sources.length !== 1) {
       throw new Error("BolnaWebCall: provide exactly one of sessionUrl, getSession, session, or publicKey");
+    }
+    const transcript: unknown = options.transcript;
+    if (transcript !== undefined && transcript !== "final" && transcript !== "interim") {
+      throw new Error(`BolnaWebCall: transcript must be "final" or "interim", not ${JSON.stringify(transcript)}`);
     }
     if (options.publicKey && !options.agentId) {
       throw new Error("BolnaWebCall: publicKey needs agentId");
@@ -77,6 +86,11 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
 
   getRunId(): string | null {
     return this.runId;
+  }
+
+  /** The current call's live transcript, oldest line first (cleared when a new call starts). */
+  getTranscript(): TranscriptLine[] {
+    return [...this.lines.values()].sort((a, b) => a.id - b.id).map(({ seq, ...line }) => line);
   }
 
   isMuted(): boolean {
@@ -105,6 +119,8 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     const token = (this.startToken = Symbol("start"));
     this.endedByUs = false;
     this.muted = false;
+    this.lines.clear();
+    this.removed.clear();
     this.setState("connecting");
 
     try {
@@ -346,13 +362,26 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
       throw new WebCallError("connect_failed", "Could not connect to the call server", undefined, err);
     }
 
+    const transcript = this.options.transcript;
     const inviter = new Inviter(userAgent, target, {
-      extraHeaders: [`X-Agent-Id: ${session.agent_id}`, `X-Run-Id: ${session.run_id}`],
+      extraHeaders: [
+        `X-Agent-Id: ${session.agent_id}`,
+        `X-Run-Id: ${session.run_id}`,
+        ...(transcript === "final" || transcript === "interim" ? [`X-Transcript: ${transcript}`] : []),
+      ],
       sessionDescriptionHandlerOptions: {
         constraints: { audio: audioConstraints, video: false },
       },
     });
     this.inviter = inviter;
+    inviter.delegate = {
+      onInfo: (info) => {
+        info.accept().catch(() => {});
+        if (this.inviter !== inviter) return; // a late INFO from an earlier call
+        const event = parseTranscriptEvent(info.request);
+        if (event) this.applyTranscriptEvent(event);
+      },
+    };
     this.installPagehideTeardown();
 
     await new Promise<void>((resolve, reject) => {
@@ -516,6 +545,20 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
   // helpers
   // ------------------------------------------------------------------
 
+  private applyTranscriptEvent(event: TranscriptEvent): void {
+    const held = this.lines.get(event.id)?.seq ?? this.removed.get(event.id);
+    if (held !== undefined && held > event.seq) return;
+    if (event.removed) {
+      this.lines.delete(event.id);
+      this.removed.set(event.id, event.seq);
+    } else {
+      const { id, role, interrupted, interim, seq } = event;
+      const text = typeof event.text === "string" ? event.text : "";
+      this.lines.set(id, { id, role, text, ...(interrupted ? { interrupted } : {}), ...(interim ? { interim } : {}), seq });
+    }
+    this.emit("transcript", event);
+  }
+
   private setState(state: CallState): void {
     if (this.state === state) return;
     this.state = state;
@@ -534,5 +577,21 @@ export class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
       return { code: err.code, message: err.message, scope: err.scope, cause: err.cause2 };
     }
     return { code: "connect_failed", message: err instanceof Error ? err.message : String(err), cause: err };
+  }
+}
+
+/** The transcript event in an INFO body from FreeSWITCH, or null for anything else. */
+function parseTranscriptEvent(request: { body: string; getHeader(name: string): string | undefined }): TranscriptEvent | null {
+  if (!request.getHeader("Content-Type")?.toLowerCase().startsWith("application/json") || !request.body) return null;
+  try {
+    const event = JSON.parse(request.body);
+    const valid =
+      event?.type === "transcript" &&
+      Number.isInteger(event.id) &&
+      Number.isInteger(event.seq) &&
+      (event.role === "user" || event.role === "assistant");
+    return valid ? event : null;
+  } catch {
+    return null;
   }
 }

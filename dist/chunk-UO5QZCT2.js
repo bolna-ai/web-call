@@ -12703,6 +12703,9 @@ var BolnaWebCall = class extends Emitter {
     this.onIceState = null;
     this.endedByUs = false;
     this.muted = false;
+    this.lines = /* @__PURE__ */ new Map();
+    // line id -> seq of its removal: an older update for that line arriving late must not bring it back
+    this.removed = /* @__PURE__ */ new Map();
     // identifies the in-flight start() attempt; stop() clears it so a pending fetchSession()/
     // preflightMicrophone()/connect() that resumes later knows it was cancelled and must not
     // resurrect a call the caller already tried to end
@@ -12710,6 +12713,10 @@ var BolnaWebCall = class extends Emitter {
     const sources = [options.sessionUrl, options.getSession, options.session, options.publicKey].filter(Boolean);
     if (sources.length !== 1) {
       throw new Error("BolnaWebCall: provide exactly one of sessionUrl, getSession, session, or publicKey");
+    }
+    const transcript = options.transcript;
+    if (transcript !== void 0 && transcript !== "final" && transcript !== "interim") {
+      throw new Error(`BolnaWebCall: transcript must be "final" or "interim", not ${JSON.stringify(transcript)}`);
     }
     if (options.publicKey && !options.agentId) {
       throw new Error("BolnaWebCall: publicKey needs agentId");
@@ -12721,6 +12728,10 @@ var BolnaWebCall = class extends Emitter {
   }
   getRunId() {
     return this.runId;
+  }
+  /** The current call's live transcript, oldest line first (cleared when a new call starts). */
+  getTranscript() {
+    return [...this.lines.values()].sort((a, b) => a.id - b.id).map(({ seq, ...line }) => line);
   }
   isMuted() {
     return this.muted;
@@ -12744,6 +12755,8 @@ var BolnaWebCall = class extends Emitter {
     const token = this.startToken = /* @__PURE__ */ Symbol("start");
     this.endedByUs = false;
     this.muted = false;
+    this.lines.clear();
+    this.removed.clear();
     this.setState("connecting");
     try {
       const session = await this.fetchSession(options?.userData ?? this.options.userData);
@@ -12942,13 +12955,27 @@ var BolnaWebCall = class extends Emitter {
     } catch (err) {
       throw new WebCallError("connect_failed", "Could not connect to the call server", void 0, err);
     }
+    const transcript = this.options.transcript;
     const inviter = new Inviter(userAgent, target, {
-      extraHeaders: [`X-Agent-Id: ${session.agent_id}`, `X-Run-Id: ${session.run_id}`],
+      extraHeaders: [
+        `X-Agent-Id: ${session.agent_id}`,
+        `X-Run-Id: ${session.run_id}`,
+        ...transcript === "final" || transcript === "interim" ? [`X-Transcript: ${transcript}`] : []
+      ],
       sessionDescriptionHandlerOptions: {
         constraints: { audio: audioConstraints, video: false }
       }
     });
     this.inviter = inviter;
+    inviter.delegate = {
+      onInfo: (info) => {
+        info.accept().catch(() => {
+        });
+        if (this.inviter !== inviter) return;
+        const event = parseTranscriptEvent(info.request);
+        if (event) this.applyTranscriptEvent(event);
+      }
+    };
     this.installPagehideTeardown();
     await new Promise((resolve, reject) => {
       let settled = false;
@@ -13090,6 +13117,19 @@ var BolnaWebCall = class extends Emitter {
   // ------------------------------------------------------------------
   // helpers
   // ------------------------------------------------------------------
+  applyTranscriptEvent(event) {
+    const held = this.lines.get(event.id)?.seq ?? this.removed.get(event.id);
+    if (held !== void 0 && held > event.seq) return;
+    if (event.removed) {
+      this.lines.delete(event.id);
+      this.removed.set(event.id, event.seq);
+    } else {
+      const { id, role, interrupted, interim, seq } = event;
+      const text = typeof event.text === "string" ? event.text : "";
+      this.lines.set(id, { id, role, text, ...interrupted ? { interrupted } : {}, ...interim ? { interim } : {}, seq });
+    }
+    this.emit("transcript", event);
+  }
   setState(state) {
     if (this.state === state) return;
     this.state = state;
@@ -13108,8 +13148,18 @@ var BolnaWebCall = class extends Emitter {
     return { code: "connect_failed", message: err instanceof Error ? err.message : String(err), cause: err };
   }
 };
+function parseTranscriptEvent(request) {
+  if (!request.getHeader("Content-Type")?.toLowerCase().startsWith("application/json") || !request.body) return null;
+  try {
+    const event = JSON.parse(request.body);
+    const valid = event?.type === "transcript" && Number.isInteger(event.id) && Number.isInteger(event.seq) && (event.role === "user" || event.role === "assistant");
+    return valid ? event : null;
+  } catch {
+    return null;
+  }
+}
 
 export {
   BolnaWebCall
 };
-//# sourceMappingURL=chunk-UGUTVTUF.js.map
+//# sourceMappingURL=chunk-UO5QZCT2.js.map

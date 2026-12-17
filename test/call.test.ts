@@ -518,3 +518,128 @@ describe("pagehide teardown", () => {
     expect(call.getState()).toBe("ended");
   });
 });
+
+describe("live transcript (SIP INFO from FreeSWITCH)", () => {
+  const line = (fields: Record<string, unknown>) =>
+    JSON.stringify({ type: "transcript", ts: 1796799000123, ...fields });
+
+  async function activeCall() {
+    const call = new BolnaWebCall({ session: freshSession() });
+    const events: unknown[] = [];
+    call.on("transcript", (event) => events.push(event));
+    await settle(call.start());
+    return { call, events, inviter: FakeSip.sipControl.inviters[0] };
+  }
+
+  it("a transcript INFO fires transcript, shows in getTranscript() and is answered 200 OK", async () => {
+    const { call, events, inviter } = await activeCall();
+
+    const info = inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "I want to check my order" }));
+
+    expect(info.acceptCalls).toBe(1);
+    expect(events).toEqual([
+      { type: "transcript", seq: 1, id: 1, role: "user", text: "I want to check my order", ts: 1796799000123 },
+    ]);
+    expect(call.getTranscript()).toEqual([{ id: 1, role: "user", text: "I want to check my order" }]);
+  });
+
+  it("an event for a known line replaces it, and a removed one drops it", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "I want to" }));
+    inviter.receiveInfo(line({ seq: 2, id: 2, role: "assistant", text: "Sure. Can you tell me the order number? It's in the email." }));
+
+    inviter.receiveInfo(line({ seq: 3, id: 2, role: "assistant", text: "Sure. Can you tell me the order number?", interrupted: true }));
+    inviter.receiveInfo(line({ seq: 4, id: 1, role: "user", removed: true }));
+
+    expect(call.getTranscript()).toEqual([
+      { id: 2, role: "assistant", text: "Sure. Can you tell me the order number?", interrupted: true },
+    ]);
+  });
+
+  it("an update older than the one held for that line is ignored", async () => {
+    const { call, events, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 5, id: 2, role: "assistant", text: "Sure. Can you tell me the order number?" }));
+
+    inviter.receiveInfo(line({ seq: 4, id: 2, role: "assistant", text: "Sure. Can you tell me the order number? It's in" }));
+
+    expect(call.getTranscript()).toEqual([{ id: 2, role: "assistant", text: "Sure. Can you tell me the order number?" }]);
+    expect(events).toHaveLength(1);
+  });
+
+  it("an INFO that isn't a transcript event is still answered 200 OK but changes nothing", async () => {
+    const { call, events, inviter } = await activeCall();
+
+    const infos = [
+      inviter.receiveInfo("hello", "text/plain"),
+      inviter.receiveInfo("{not json"),
+      inviter.receiveInfo(JSON.stringify({ type: "agent_speaking", seq: 1 })),
+      inviter.receiveInfo(line({ seq: 1, id: 1, role: "system", text: "You are Asha." })),
+      inviter.receiveInfo(line({ seq: 1.5, id: 1, role: "user", text: "Hello" })),
+    ];
+
+    expect(infos.map((info) => info.acceptCalls)).toEqual([1, 1, 1, 1, 1]);
+    expect(events).toEqual([]);
+    expect(call.getTranscript()).toEqual([]);
+  });
+
+  it("asks for the transcript on the INVITE only in a mode the app chose, and rejects any other value", async () => {
+    for (const transcript of [undefined, "interim", "final"] as const) {
+      const call = new BolnaWebCall({ session: freshSession(), transcript });
+      await settle(call.start());
+    }
+
+    const asked = FakeSip.sipControl.inviters.map(
+      (inviter) => (inviter.options as { extraHeaders: string[] }).extraHeaders.filter((h) => h.startsWith("X-Transcript")),
+    );
+    expect(asked).toEqual([[], ["X-Transcript: interim"], ["X-Transcript: final"]]);
+    expect(() => new BolnaWebCall({ session: freshSession(), transcript: "Final" as never })).toThrow('"final" or "interim"');
+  });
+
+  it("a removed line stays removed when an older update for it arrives late", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "assistant", text: "Sure.", interim: true }));
+    inviter.receiveInfo(line({ seq: 3, id: 1, role: "assistant", removed: true }));
+
+    inviter.receiveInfo(line({ seq: 2, id: 1, role: "assistant", text: "Sure. Your", interim: true }));
+
+    expect(call.getTranscript()).toEqual([]);
+  });
+
+  it("lines come out oldest first even when two new ones arrive swapped", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 2, id: 2, role: "assistant", text: "Sure." }));
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "I want to check my order" }));
+
+    expect(call.getTranscript().map((transcriptLine) => transcriptLine.id)).toEqual([1, 2]);
+  });
+
+  it("a line carries only the flags that are set", async () => {
+    const { call, inviter } = await activeCall();
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "Hello" }));
+
+    expect(Object.keys(call.getTranscript()[0])).toEqual(["id", "role", "text"]);
+  });
+
+  it("a line stays interim until its final text arrives", async () => {
+    const { call, inviter } = await activeCall();
+
+    inviter.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "I want to", interim: true }));
+    const whileSpeaking = call.getTranscript();
+    inviter.receiveInfo(line({ seq: 2, id: 1, role: "user", text: "I want to move my booking" }));
+
+    expect(whileSpeaking).toEqual([{ id: 1, role: "user", text: "I want to", interim: true }]);
+    expect(call.getTranscript()).toEqual([{ id: 1, role: "user", text: "I want to move my booking" }]);
+  });
+
+  it("a new call starts with an empty transcript and ignores late INFOs from the previous one", async () => {
+    const { call, events, inviter: first } = await activeCall();
+    first.receiveInfo(line({ seq: 1, id: 1, role: "user", text: "Hello" }));
+    await settle(call.stop());
+
+    await settle(call.start());
+    first.receiveInfo(line({ seq: 2, id: 2, role: "assistant", text: "Goodbye" }));
+
+    expect(call.getTranscript()).toEqual([]);
+    expect(events).toHaveLength(1);
+  });
+});

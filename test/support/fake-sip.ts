@@ -116,9 +116,18 @@ export class Registerer {
   }
 }
 
+export class FakeInfo {
+  acceptCalls = 0;
+  constructor(public request: { body: string; getHeader(name: string): string | undefined }) {}
+  async accept(): Promise<void> {
+    this.acceptCalls++;
+  }
+}
+
 export class FakeInviter {
   state: string = SessionState.Initial;
   stateChange = new FakeListenerBag<string>();
+  delegate: { onInfo?: (info: FakeInfo) => void } | undefined;
   sessionDescriptionHandler: { peerConnection: FakePeerConnection };
   private byeCalls = 0;
   private cancelCalls = 0;
@@ -161,6 +170,15 @@ export class FakeInviter {
     this.byeCalls++;
     await wait(0);
     this.state = SessionState.Terminated;
+  }
+  /** an in-dialog INFO from FreeSWITCH, handed to the session delegate as SIP.js does */
+  receiveInfo(body: string, contentType = "application/json"): FakeInfo {
+    const info = new FakeInfo({
+      body,
+      getHeader: (name) => (name.toLowerCase() === "content-type" ? contentType : undefined),
+    });
+    this.delegate?.onInfo?.(info);
+    return info;
   }
 }
 

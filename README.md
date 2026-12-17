@@ -59,11 +59,13 @@ import "@bolna/web-call/widget";
 | `theme` | `light` | `dark` |
 | `language` | the agent's default | One of the languages the agent is set up with |
 | `variables` | — | JSON object of prompt variables; only names the key allows |
+| `transcript` | off | `final` or `interim`: turns on the `transcript` DOM event (see `transcript` under Events) |
 | `api-base-url` | `https://api.bolna.ai` | |
 
 The widget draws itself in a shadow DOM, so the page's CSS can't change it. While a call is live the ring
 moves with the agent's voice and a mute button appears; clicking again ends the call. It fires `call-start`,
-`call-end` (`detail.reason`) and `error` (`detail.code`) DOM events for analytics.
+`call-end` (`detail.reason`), `transcript` (`detail` is the transcript event) and `error` (`detail.code`) DOM
+events for analytics. With the `transcript` attribute, redraw from `widget.getTranscript()` on each `transcript` event.
 
 ## The security model (read this first)
 
@@ -136,6 +138,7 @@ Optional:
 | `audio` | AEC/NS/AGC on | `MediaTrackConstraints` for the mic |
 | `iceTransportPolicy` | `"all"` | `"relay"` forces TURN (restrictive networks/testing) |
 | `audioElement` | hidden element | Play the agent through your own `<audio>` |
+| `transcript` | off | Live transcript: `"final"` sends each line once it's complete; `"interim"` also sends it while it's spoken (`interim: true`). Set it before `start()` |
 | `debug` | `false` | Verbose logging |
 
 ### Methods
@@ -147,6 +150,7 @@ Optional:
 | `call.setMuted(bool)` / `call.isMuted()` | Toggle the mic without ending the call |
 | `call.getState()` | `"idle" \| "connecting" \| "ringing" \| "active" \| "ended"` |
 | `call.getRunId()` | The call's execution id (matches your call-history / webhooks) |
+| `call.getTranscript()` | The live transcript so far: `[{ id, role, text, interrupted?, interim? }]`, oldest first, every change applied. Redraw from it on each `transcript` event. Cleared when a new call starts |
 
 ### Events — `call.on(event, handler)` / `off` / `once`
 
@@ -158,6 +162,7 @@ Optional:
 | `call-end` | `{ reason }` | `"local-hangup"`, `"remote-hangup"`, or `"failed"` |
 | `error` | `{ code, message, scope?, cause? }` | See error table |
 | `volume-level` | `0..1` | Agent audio level, ~10×/sec (drive a meter/avatar) |
+| `transcript` | `{ type, seq, id, role, text?, interrupted?, removed?, interim?, ts }` | Needs the `transcript` option. A transcript line was added or changed: the caller's turn once it's final, the agent's reply as it starts playing; with `"interim"`, also while it's spoken (`interim: true`). An `id` you already have replaces that line; `interrupted` means the caller cut the agent off and `text` is what they heard; `removed` means drop the line. Render `text` as plain text, never as HTML |
 
 ### Error codes
 

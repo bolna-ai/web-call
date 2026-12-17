@@ -1,5 +1,5 @@
-import { B as BolnaWebCallEvents, a as BolnaWebCallOptions, C as CallState } from './types-CuSZhR4D.js';
-export { b as CallEndInfo, c as CallError, E as ErrorCode, S as Session } from './types-CuSZhR4D.js';
+import { B as BolnaWebCallEvents, a as BolnaWebCallOptions, C as CallState, T as TranscriptLine } from './types-bxqcf-Wr.js';
+export { b as CallEndInfo, c as CallError, E as ErrorCode, S as Session, d as TranscriptEvent, e as TranscriptMode } from './types-bxqcf-Wr.js';
 
 /** Minimal typed event emitter — no dependency, listener errors never break the SDK. */
 type Listener = (...args: any[]) => void;
@@ -31,10 +31,14 @@ declare class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     private onIceState;
     private endedByUs;
     private muted;
+    private lines;
+    private removed;
     private startToken;
     constructor(options: BolnaWebCallOptions);
     getState(): CallState;
     getRunId(): string | null;
+    /** The current call's live transcript, oldest line first (cleared when a new call starts). */
+    getTranscript(): TranscriptLine[];
     isMuted(): boolean;
     /** Mute/unmute the microphone (local track toggle — the call stays up). */
     setMuted(muted: boolean): void;
@@ -61,9 +65,10 @@ declare class BolnaWebCall extends Emitter<BolnaWebCallEvents> {
     private sendHangup;
     private installPagehideTeardown;
     private teardown;
+    private applyTranscriptEvent;
     private setState;
     private fail;
     private toCallError;
 }
 
-export { BolnaWebCall, BolnaWebCallEvents, BolnaWebCallOptions, CallState };
+export { BolnaWebCall, BolnaWebCallEvents, BolnaWebCallOptions, CallState, TranscriptLine };
